@@ -70,6 +70,9 @@ ENV_CONFIG: dict[str, Any] = {
     "shield_ttc": 3.0,
     "shield_gap_front": 20.0,
     "shield_rear_geometry": 8.0,
+    # Optional ablations. These defaults preserve the release policy's masks.
+    "shield_rear_ttc": 0.0,
+    "check_pass_window": False,
     "shield_lookahead": 60.0,
     "shield_min_lane_speed": 22.0,
     # --- observation -----------------------------------------------------
@@ -157,6 +160,7 @@ def validate_env_config(config: dict[str, Any]) -> None:
     ):
         _require_positive(config, key)
 
+    _require_nonnegative(config, "shield_rear_ttc")
     _require_nonnegative(config, "min_cruise_speed")
     _require_integer(config, "lanes_count", minimum=1)
     _require_integer(config, "vehicles_count", minimum=0)
@@ -167,6 +171,7 @@ def validate_env_config(config: dict[str, Any]) -> None:
 
     for key in (
         "shield_enabled",
+        "check_pass_window",
         "action_mask_observation",
         "normalize_reward",
         "offroad_terminal",

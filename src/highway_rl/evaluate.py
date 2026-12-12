@@ -216,6 +216,17 @@ def _current_action_mask(env) -> np.ndarray:
     return action_mask
 
 
+class MaskPriorityPolicy:
+    """No checkpoint or traffic features. Prefer right, then left, then idle."""
+
+    def predict(self, observation, deterministic=True, *, action_masks):
+        for name in ("LANE_RIGHT", "LANE_LEFT", "KEEP_LANE"):
+            action = ACTION_NAMES.index(name)
+            if action_masks[action]:
+                return action, None
+        raise ValueError("no available action")
+
+
 def _select_action(
     policy: Policy,
     observation: np.ndarray,
@@ -481,7 +492,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
     parser.add_argument(
-        "--algorithm", choices=("ppo", "maskable-ppo"), default="ppo"
+        "--algorithm", choices=("ppo", "maskable-ppo", "mask-priority"), default="ppo"
     )
     parser.add_argument(
         "--set",
@@ -507,14 +518,18 @@ def main() -> None:
         raise ValueError("seed must be non-negative")
 
     overrides = apply_overrides(args.set)
-    model_path = _resolve_model_artifact(args.model_path)
-    algorithm = MaskablePPO if args.algorithm == "maskable-ppo" else PPO
-    model = algorithm.load(model_path, device="cpu")
+    if args.algorithm == "mask-priority":
+        model_path = None
+        model = MaskPriorityPolicy()
+    else:
+        model_path = _resolve_model_artifact(args.model_path)
+        algorithm = MaskablePPO if args.algorithm == "maskable-ppo" else PPO
+        model = algorithm.load(model_path, device="cpu")
     rows = evaluate(
         model,
         episodes,
         seed,
-        use_action_masks=args.algorithm == "maskable-ppo",
+        use_action_masks=args.algorithm != "ppo",
     )
     summary = save_results(
         rows,
@@ -522,8 +537,8 @@ def main() -> None:
         metadata={
             "software_version": __version__,
             "algorithm": args.algorithm,
-            "model_path": str(model_path),
-            "model_sha256": _sha256_file(model_path),
+            "model_path": str(model_path) if model_path else None,
+            "model_sha256": _sha256_file(model_path) if model_path else None,
             "seed_split": args.split or "custom",
             "seed_start": seed,
             "config_overrides": overrides,

@@ -250,27 +250,48 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
             return None
         return candidate
 
-    def _lane_change_safe(self, candidate) -> bool:
-        """Target lane must be clear ahead, with no slow vehicle to merge behind.
+    def _pass_reachable(self) -> bool:
+        """Optimistic straight-road estimate for a blocked ego at decision time.
 
-        Rear traffic is judged geometrically only - a minimum clearance so we do
-        not merge onto a car sitting beside us. Rear speed and rear TTC are
-        deliberately ignored: following vehicles run IDM and brake for us.
+        Assume a constant-speed leader and immediate acceleration up to cruise.
+        Keep the original pass metric, including the strict clearance margin.
         """
+        leader = self._leader()
+        if leader is None or self._blocked() <= 0.0:
+            return True
+        window = self.config["overtake_window"] / self.config["policy_frequency"]
+        horizon = max(0.0, min(window, self.config["duration"] - self.time))
+        speed = self._forward_speed()
+        accel = self.config["ego_max_accel"]
+        ramp = min(horizon, max(0.0, self.config["cruise_speed"] - speed) / accel)
+        gain = (speed - float(leader.velocity[0])) * horizon
+        gain += accel * ramp * (horizon - 0.5 * ramp)
+        return bool(gain > self._front_gap() + self.config["overtake_margin"])
+
+    def _lane_change_safe(self, candidate) -> bool:
+        """Apply the same geometric and optional predictive checks to mask and execution."""
         if candidate is None:
             return False
         # never start a second manoeuvre while one is still in progress
         if int(self.vehicle.target_lane_index[2]) != int(self.vehicle.lane_index[2]):
             return False
-        front_vehicle, front_gap, _rear_vehicle, rear_gap = self._lane_neighbours(candidate)
+        front_vehicle, front_gap, rear_vehicle, rear_gap = self._lane_neighbours(candidate)
         if front_gap < float(self.config["shield_gap_front"]):
             return False
         # pure geometry: never move into a vehicle alongside or just behind
         if rear_gap < float(self.config["shield_rear_geometry"]):
             return False
+        ego_speed = self._forward_speed()
+        rear_limit = float(self.config["shield_rear_ttc"])
+        if rear_limit > 0.0 and rear_vehicle is not None:
+            clearance = rear_gap - 0.5 * (self.vehicle.LENGTH + rear_vehicle.LENGTH)
+            closing = float(rear_vehicle.velocity[0]) - ego_speed
+            if clearance <= 0.0 or self._ttc(clearance, closing) < rear_limit:
+                return False
+        if self.config["check_pass_window"] and not self._pass_reachable():
+            return False
         if front_vehicle is None:
             return True
-        ego_speed = self._forward_speed()
         if self._ttc(front_gap, ego_speed - float(front_vehicle.speed)) < float(
             self.config["shield_ttc"]
         ):

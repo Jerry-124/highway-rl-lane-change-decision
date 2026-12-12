@@ -1,0 +1,16 @@
+split,start,episodes,algorithm,rear_ttc_s,pass_check,prepare_speed_mps,successes,attempts,success_pct,mean_speed_mps,collisions,contacts,lane_changes_per_episode,expired,ended,superseded
+dev,3000,20,maskable-ppo,0.0,False,25.0,16,32,50.0,23.1397,0,0,2.3,12,4,0
+dev,3000,20,maskable-ppo,3.0,True,27.0,19,33,57.576,23.5285,0,0,2.35,13,1,0
+dev,3000,20,maskable-ppo,3.0,True,30.0,20,34,58.824,23.6147,0,0,2.4,12,2,0
+validation,5000,100,maskable-ppo,0.0,False,25.0,95,184,51.63,23.2949,1,1,2.41,68,21,0
+validation,5000,100,mask-priority,0.0,False,25.0,94,185,50.811,23.2995,1,1,2.42,70,21,0
+validation,5000,100,maskable-ppo,3.0,False,25.0,93,180,51.667,23.2495,1,1,2.37,68,19,0
+validation,5000,100,maskable-ppo,0.0,True,25.0,90,162,55.556,23.1671,1,1,2.17,70,2,0
+validation,5000,100,maskable-ppo,3.0,True,25.0,88,160,55.0,23.1274,1,1,2.15,70,2,0
+test,9000,100,maskable-ppo,0.0,False,25.0,91,180,50.556,23.1254,2,1,2.2,76,13,0
+test,9000,100,mask-priority,0.0,False,25.0,93,186,50.0,23.2039,2,1,2.27,77,16,0
+test,9000,100,maskable-ppo,3.0,True,25.0,88,166,53.012,23.074,2,1,2.05,74,4,0
+validation,5000,100,maskable-ppo,3.0,True,30.0,96,165,58.182,23.3035,1,1,2.21,69,0,0
+validation,5000,100,mask-priority,3.0,True,30.0,95,167,56.886,23.3163,1,1,2.23,71,1,0
+test,9000,100,maskable-ppo,3.0,True,30.0,94,164,57.317,23.1817,2,1,2.04,68,2,0
+test,9000,100,mask-priority,3.0,True,30.0,95,167,56.886,23.2442,2,1,2.09,70,2,0

@@ -3,7 +3,7 @@
 [![Version](https://img.shields.io/badge/version-v1.0.1-blueviolet)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](#quick-start)
 [![CI](https://github.com/Jerry-124/highway-rl-lane-change-decision/actions/workflows/ci.yml/badge.svg)](https://github.com/Jerry-124/highway-rl-lane-change-decision/actions/workflows/ci.yml)
-[![Tests](https://img.shields.io/badge/tests-40-brightgreen)](#verification)
+[![Tests](https://img.shields.io/badge/tests-45-brightgreen)](#verification)
 
 A reproducible simulation research project for high-level highway lane-change decision making with Maskable PPO, deterministic longitudinal control, action masking, and explicit execution constraints in `highway-env`.
 
@@ -144,6 +144,50 @@ Training arguments are validated before environments or model state are created.
 
 The bundled v1.0.0 checkpoint was warm-started from an earlier lateral PPO policy and then fine-tuned with action masking. A fresh training run is not expected to be bit-identical and should be evaluated independently before its metrics are reported.
 
+## Predictive mask experiment
+
+The release defaults and checkpoint are unchanged. Two optional checks use
+the same logic in the action mask and execution guard. A positive
+`shield_rear_ttc` sets a minimum closing time in seconds, using bumper
+clearance and the rear vehicle's relative longitudinal speed. The geometric
+minimum still applies. With `check_pass_window=true`, a blocked ego estimates
+whether it can clear the current leader before the earlier of the pass
+deadline and episode end. This optimistic estimate assumes a constant-speed
+leader and immediate acceleration toward cruise on a straight road.
+It does not guarantee a completed pass.
+
+The candidate below also sets the preparation speed to the 30 m/s cruise
+target while retaining the longitudinal following and acceleration limits.
+The 20 development episodes were used to compare preparation speeds.
+The strict 8-step pass definition, cooldown and model weights are unchanged.
+
+```bash
+python -m highway_rl.evaluate --algorithm maskable-ppo --model-path models/ppo_highway_v1.0.0.zip --split validation --output-dir results/predictive_validation --set shield_rear_ttc=3 check_pass_window=true prepare_speed=30
+python -m highway_rl.evaluate --algorithm mask-priority --split validation --output-dir results/rule_validation --set shield_rear_ttc=3 check_pass_window=true prepare_speed=30
+```
+
+The checkpoint-free `mask-priority` comparator selects the first available
+action in right, left, keep order. Both policies receive identical masks and
+longitudinal control within each configuration. Repeat with `--split test`
+and a fresh output directory for the second seed range.
+
+| Split (100 episodes) | Policy and settings | Passes / attempts | Success | Mean speed | Collisions |
+|---|---|---:|---:|---:|---:|
+| Validation | Maskable PPO, release | 95 / 184 | 51.6% | 23.29 m/s | 1 |
+| Validation | Maskable PPO, predictive | 96 / 165 | 58.2% | 23.30 m/s | 1 |
+| Validation | Mask priority, predictive | 95 / 167 | 56.9% | 23.32 m/s | 1 |
+| Test | Maskable PPO, release | 91 / 180 | 50.6% | 23.13 m/s | 2 |
+| Test | Maskable PPO, predictive | 94 / 164 | 57.3% | 23.18 m/s | 2 |
+| Test | Mask priority, predictive | 95 / 167 | 56.9% | 23.24 m/s | 2 |
+
+[All runs and ablations](results/predictive_masks.csv) include attempts,
+timeouts and passes interrupted by episode end. The percentage increases
+largely reflect fewer attempts. At the original 25 m/s preparation speed,
+the two checks together reduced completed passes to 88 on each split.
+The close rule-based results limit claims about the learned policy's
+incremental benefit. These are exploratory comparisons on previously
+inspected seeds. Collision counts are too small to infer a safety gain.
+
 ## Verification
 
 ```bash
@@ -152,7 +196,7 @@ python -m ruff check .
 python -m ruff format --check scripts tests
 ```
 
-The repository contains 40 pytest tests covering environment registration, observation/action dimensions, longitudinal-control behavior, reward timing, action masks, overtake accounting, lane-change cooldown behavior, configuration override semantics, training-argument validation, evaluation provenance, diagnostic reproducibility, and result serialization. Scenario-sensitive controller and overtake checks use deterministic constructed traffic states instead of skipping when a sampled scene is unsuitable.
+The repository contains 45 pytest tests covering environment registration, observation/action dimensions, longitudinal-control behavior, reward timing, action masks, overtake accounting, lane-change cooldown behavior, configuration override semantics, training-argument validation, evaluation provenance, diagnostic reproducibility, and result serialization. Scenario-sensitive controller and overtake checks use deterministic constructed traffic states instead of skipping when a sampled scene is unsuitable.
 
 GitHub Actions runs on Python 3.10 and 3.12 and checks dependency consistency, source/test/script compilation, the complete pytest suite, repository-wide Ruff linting, and Ruff formatting for maintained scripts and tests. CI installs the CPU build of PyTorch because the regression suite does not require CUDA.
 
@@ -197,7 +241,7 @@ highway-rl-lane-change-decision/
 
 ## Scope and Limitations
 
-- The 50–52% strict overtake success rate remains below the 70% stretch target.
+- The release baseline's 50–52% strict overtake success rate remains below the 70% stretch target.
 - Safety metrics describe the complete hybrid system, not Maskable PPO in isolation.
 - The evaluation covers `highway-env` simulation rather than perception errors, high-fidelity vehicle dynamics, hardware latency, or real-road validation.
 - The reported percentages are estimates from 100 episodes per held-out split and are not real-world safety guarantees.
