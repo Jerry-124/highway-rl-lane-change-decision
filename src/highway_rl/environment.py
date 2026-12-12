@@ -32,7 +32,7 @@ from highway_env import utils
 from highway_env.envs.highway_env import HighwayEnvFast
 from highway_env.vehicle.controller import ControlledVehicle
 
-from highway_rl.config import ACTION_NAMES, ENV_CONFIG, ENV_ID
+from highway_rl.config import ACTION_NAMES, ENV_CONFIG, ENV_ID, validate_env_config
 
 INF = float("inf")
 N_ACTIONS = len(ACTION_NAMES)
@@ -48,12 +48,12 @@ N_ACTIONS = len(ACTION_NAMES)
 # nothing this step; it resolves later as one of the outcomes below, or is
 # superseded by a newer manoeuvre.
 OVERTAKE_OUTCOMES = (
-    "success",                  # cleared the leader by the required margin
-    "expired",                  # the window ran out
+    "success",  # cleared the leader by the required margin
+    "expired",  # the window ran out
     "returned_to_source_lane",  # merged back before completing the pass
     "crashed",
-    "lost_leader",              # the leader left the road mid-attempt
-    "episode_ended",            # still armed when the episode was cut off
+    "lost_leader",  # the leader left the road mid-attempt
+    "episode_ended",  # still armed when the episode was cut off
 )
 
 EMPTY_DECISION_CTX: dict[str, object] = {
@@ -275,7 +275,9 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
         # never start a second manoeuvre while one is still in progress
         if int(self.vehicle.target_lane_index[2]) != int(self.vehicle.lane_index[2]):
             return False
-        front_vehicle, front_gap, rear_vehicle, rear_gap = self._lane_neighbours(candidate)
+        front_vehicle, front_gap, rear_vehicle, rear_gap = self._lane_neighbours(
+            candidate
+        )
         if front_gap < float(self.config["shield_gap_front"]):
             return False
         # pure geometry: never move into a vehicle alongside or just behind
@@ -327,7 +329,10 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
         """Per-action availability under the shield, for the observation."""
         saved_mode = self._shield_mode
         mask = np.array(
-            [1.0 if self._shield(action) == action else 0.0 for action in range(N_ACTIONS)],
+            [
+                1.0 if self._shield(action) == action else 0.0
+                for action in range(N_ACTIONS)
+            ],
             dtype=np.float32,
         )
         self._shield_mode = saved_mode
@@ -356,9 +361,8 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
                 self._lane_change_safe(self._target_lane_index(indexes[direction]))
                 for direction in ("LANE_LEFT", "LANE_RIGHT")
             ),
-            "lane_change_requested": action in (
-                indexes["LANE_LEFT"], indexes["LANE_RIGHT"]
-            ),
+            "lane_change_requested": action
+            in (indexes["LANE_LEFT"], indexes["LANE_RIGHT"]),
             "valid_lane_change": self._target_lane_index(action) is not None,
             "cooldown_active": self._lane_change_cooldown > 0,
             "shield_intervened": self._shield_intervened,
@@ -415,6 +419,7 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
             "high_speed_reward": float(np.clip(scaled_speed, 0, 1)),
             "lane_change_reward": float(valid_lane_change),
             "completed_lane_change_reward": float(lane_change_completed),
+            "open_road_change_penalty": float(valid_lane_change and blocked == 0.0),
             "invalid_lane_change_penalty": float(
                 lane_change_requested and not valid_lane_change
             ),
@@ -560,6 +565,7 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
         )
         if passed and not self.vehicle.crashed:
             bonus = float(self.config["overtake_reward"]) * self._overtake_blocked
+            bonus += float(self.config["pass_success_reward"])
             return self._finish_overtake("success", bonus)
         if self.vehicle.crashed:
             return self._finish_overtake("crashed")
@@ -570,7 +576,9 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
 
         self._overtake_countdown -= 1
         if self._overtake_countdown <= 0:
-            return self._finish_overtake("expired")
+            return self._finish_overtake(
+                "expired", float(self.config["pass_expired_penalty"])
+            )
         if terminated or truncated:
             return self._finish_overtake("episode_ended")
         return 0.0, None
@@ -642,6 +650,74 @@ class HighwayLaneChangeEnv(HighwayEnvFast):
         )
         return observation, reward, terminated, truncated, info
 
+
+# Shared feature positions for the traffic-aware rule and the learned policy.
+BLOCKED_FLAG = 0
+LEFT_MARGIN = 9
+RIGHT_MARGIN = 13
+N_FEATURES = 15
+
+
+def decision_features(road: HighwayLaneChangeEnv) -> np.ndarray:
+    """Straight-road features from the current state only, before choosing an action.
+
+    Estimate longitudinal room in each adjacent lane at the end of the
+    remaining pass window. A negative margin means that following the target
+    leader at the desired headway would leave us short of the pass line.
+    This estimate is a policy input only. It never vetoes an action.
+    """
+    cfg = road.config
+    window = cfg["overtake_window"] / cfg["policy_frequency"]
+    horizon = max(0.0, min(window, cfg["duration"] - road.time))
+    speed = road._forward_speed()
+    cruise = cfg["cruise_speed"]
+    leader = road._leader()
+    blocked = road._blocked()
+    lead_speed = float(leader.velocity[0]) if leader is not None else cruise
+    pass_line = (
+        road._front_gap() + cfg["overtake_margin"] + horizon * lead_speed
+        if leader is not None
+        else horizon * cruise
+    )
+    # The first speed command is fixed before a lateral decision takes effect.
+    dt = min(1.0 / cfg["policy_frequency"], horizon)
+    dv = np.clip(
+        road._desired_speed() - speed,
+        -cfg["ego_max_decel"] * dt,
+        cfg["ego_max_accel"] * dt,
+    )
+    ramp = min(horizon - dt, max(0.0, cruise - speed - dv) / cfg["ego_max_accel"])
+    progress = (speed + 0.5 * dv) * dt + (speed + dv) * (horizon - dt)
+    progress += cfg["ego_max_accel"] * ramp * (horizon - dt - 0.5 * ramp)
+    features = [
+        float(blocked > 0),
+        blocked,
+        horizon / window,
+        (speed - lead_speed) / 10,
+        (speed - cruise) / 10,
+        road._front_gap() / 100,
+        (progress - pass_line) / 25,
+    ]
+    for name in ("LANE_LEFT", "LANE_RIGHT"):
+        lane = road._target_lane_index(road.action_type.actions_indexes[name])
+        if lane is None:
+            features.extend([0.0] * 4)
+            continue
+        front, gap, rear, rear_gap = road._lane_neighbours(lane)
+        lane_speed = float(front.velocity[0]) if front is not None else cruise
+        room = gap + lane_speed * (horizon - cfg["safe_time_headway"])
+        rear_speed = float(rear.velocity[0]) if rear is not None else speed
+        features.extend(
+            [
+                gap / 100,
+                (lane_speed - lead_speed) / 10,
+                (min(progress, room) - pass_line) / 25,
+                (rear_gap + (speed - rear_speed) * cfg["shield_ttc"]) / 50,
+            ]
+        )
+    return np.clip(np.asarray(features, dtype=np.float32), -1, 1)
+
+
 class ActionMaskObservation(gym.ObservationWrapper):
     """Append the shield's action-availability mask to the observation.
 
@@ -652,14 +728,21 @@ class ActionMaskObservation(gym.ObservationWrapper):
     def __init__(self, env: gym.Env) -> None:
         super().__init__(env)
         base = env.observation_space
-        size = int(np.prod(base.shape))
+        self.use_features = env.unwrapped.config["decision_features"]
+        size = N_FEATURES if self.use_features else int(np.prod(base.shape))
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(size + N_ACTIONS,), dtype=np.float32
         )
 
     def observation(self, observation):
-        flat = np.asarray(observation, dtype=np.float32).ravel()
-        return np.concatenate([flat, self.env.unwrapped.action_mask()]).astype(np.float32)
+        flat = (
+            decision_features(self.env.unwrapped)
+            if self.use_features
+            else np.asarray(observation, dtype=np.float32).ravel()
+        )
+        return np.concatenate([flat, self.env.unwrapped.action_mask()]).astype(
+            np.float32
+        )
 
     def action_masks(self) -> np.ndarray:
         """Boolean mask consumed by sb3-contrib's MaskablePPO."""
@@ -670,10 +753,17 @@ if ENV_ID not in gym.registry:
     gym.register(id=ENV_ID, entry_point=HighwayLaneChangeEnv)
 
 
-def make_env(*, render_mode: str | None = None, seed: int | None = None) -> gym.Env:
+def make_env(
+    *,
+    render_mode: str | None = None,
+    seed: int | None = None,
+    config: dict | None = None,
+) -> gym.Env:
     """Create the configured custom highway environment."""
-    env = gym.make(ENV_ID, config=ENV_CONFIG, render_mode=render_mode)
-    if ENV_CONFIG.get("action_mask_observation", True):
+    settings = ENV_CONFIG if config is None else config
+    validate_env_config(settings)
+    env = gym.make(ENV_ID, config=settings, render_mode=render_mode)
+    if settings.get("action_mask_observation", True):
         env = ActionMaskObservation(env)
     if seed is not None:
         env.reset(seed=seed)

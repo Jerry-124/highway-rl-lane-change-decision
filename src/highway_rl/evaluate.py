@@ -17,11 +17,20 @@ from stable_baselines3 import PPO
 
 from highway_rl import __version__
 from highway_rl.config import ACTION_NAMES, SEED_SPLITS, apply_overrides
-from highway_rl.environment import OVERTAKE_OUTCOMES, make_env
+from highway_rl.environment import (
+    BLOCKED_FLAG,
+    LEFT_MARGIN,
+    N_FEATURES,
+    OVERTAKE_OUTCOMES,
+    RIGHT_MARGIN,
+    make_env,
+)
 
 
 class Policy(Protocol):
-    def predict(self, observation: np.ndarray, deterministic: bool = True, **kwargs): ...
+    def predict(
+        self, observation: np.ndarray, deterministic: bool = True, **kwargs
+    ): ...
 
 
 KEEP_LANE = ACTION_NAMES.index("KEEP_LANE")
@@ -73,15 +82,12 @@ class _EpisodeAccumulator:
     unsafe_requests: int = 0
     cooldown_requests: int = 0
     unavailable_requests: int = 0
-    overtakes: int = 0
     overtake_attempts: int = 0
     superseded: int = 0
     outcomes: dict[str, int] = field(
         default_factory=lambda: {name: 0 for name in OVERTAKE_OUTCOMES}
     )
-    action_counts: list[int] = field(
-        default_factory=lambda: [0] * len(ACTION_NAMES)
-    )
+    action_counts: list[int] = field(default_factory=lambda: [0] * len(ACTION_NAMES))
     availability_counts: list[int] = field(
         default_factory=lambda: [0] * len(ACTION_NAMES)
     )
@@ -104,7 +110,6 @@ class _EpisodeAccumulator:
         self.interventions += int(bool(info.get("shield_intervened", False)))
         self.unsafe_requests += int(info.get("shield_mode", 0) == 1)
         self.cooldown_requests += int(info.get("shield_mode", 0) == 2)
-        self.overtakes += int(float(info.get("overtake_bonus", 0.0)) > 0.0)
         self.overtake_attempts += int(bool(info.get("overtake_attempt_started", False)))
         outcome = info.get("overtake_outcome")
         if outcome is not None:
@@ -133,7 +138,7 @@ class _EpisodeAccumulator:
             shield_unsafe_requests=self.unsafe_requests,
             shield_cooldown_requests=self.cooldown_requests,
             unavailable_action_requests=self.unavailable_requests,
-            overtakes=self.overtakes,
+            overtakes=self.outcomes["success"],
             overtake_attempts=self.overtake_attempts,
             overtake_outcomes=dict(self.outcomes),
             overtake_superseded=self.superseded,
@@ -202,7 +207,9 @@ def _current_action_mask(env) -> np.ndarray:
     else:
         unwrapped_provider = getattr(env.unwrapped, "action_mask", None)
         if not callable(unwrapped_provider):
-            raise TypeError("environment does not expose a callable action-mask provider")
+            raise TypeError(
+                "environment does not expose a callable action-mask provider"
+            )
         mask = unwrapped_provider()
 
     action_mask = np.asarray(mask, dtype=bool).reshape(-1)
@@ -227,6 +234,22 @@ class MaskPriorityPolicy:
         raise ValueError("no available action")
 
 
+class MarginPriorityPolicy:
+    """Change only if blocked, then prefer the greatest estimated pass margin."""
+
+    def predict(self, observation, deterministic=True, *, action_masks):
+        if np.shape(observation) != (N_FEATURES + len(ACTION_NAMES),):
+            raise ValueError("margin-priority requires decision_features=true")
+        if observation[BLOCKED_FLAG] and (action_masks[0] or action_masks[2]):
+            # Break ties in the same order as MaskPriorityPolicy.
+            margins = {2: observation[RIGHT_MARGIN], 0: observation[LEFT_MARGIN]}
+            choices = [a for a in margins if action_masks[a]]
+            return max(choices, key=margins.get), None
+        if not action_masks[KEEP_LANE]:
+            raise ValueError("keeping the lane must be available")
+        return KEEP_LANE, None
+
+
 def _select_action(
     policy: Policy,
     observation: np.ndarray,
@@ -240,7 +263,9 @@ def _select_action(
     action, _ = policy.predict(observation, deterministic=True, **predict_kwargs)
     action_array = np.asarray(action)
     if action_array.size != 1:
-        raise ValueError(f"policy returned {action_array.size} actions for one environment")
+        raise ValueError(
+            f"policy returned {action_array.size} actions for one environment"
+        )
     action_index = int(action_array.item())
     if not 0 <= action_index < len(ACTION_NAMES):
         raise ValueError(f"policy returned out-of-range action {action_index}")
@@ -390,9 +415,7 @@ def summarize(rows: list[EpisodeMetrics]) -> dict[str, object]:
         ),
         "crash_causes": _crash_cause_counts(rows),
         "action_mix": _mean_mapping(rows, "action_mix", ACTION_NAMES),
-        "action_availability": _mean_mapping(
-            rows, "action_availability", ACTION_NAMES
-        ),
+        "action_availability": _mean_mapping(rows, "action_availability", ACTION_NAMES),
     }
 
 
@@ -412,10 +435,7 @@ def _episode_record(row: EpisodeMetrics) -> dict[str, object]:
     }
     record.update({f"share_{name}": share for name, share in row.action_mix.items()})
     record.update(
-        {
-            f"available_{name}": share
-            for name, share in row.action_availability.items()
-        }
+        {f"available_{name}": share for name, share in row.action_availability.items()}
     )
     record.update(
         {
@@ -481,7 +501,9 @@ def _sha256_file(path: Path) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-path", type=Path, default=Path("models/ppo_highway.zip"))
+    parser.add_argument(
+        "--model-path", type=Path, default=Path("models/ppo_highway.zip")
+    )
     parser.add_argument("--episodes", type=int, default=20)
     parser.add_argument("--seed", type=int, default=1000)
     parser.add_argument(
@@ -492,7 +514,9 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
     parser.add_argument(
-        "--algorithm", choices=("ppo", "maskable-ppo", "mask-priority"), default="ppo"
+        "--algorithm",
+        choices=("ppo", "maskable-ppo", "mask-priority", "margin-priority"),
+        default="ppo",
     )
     parser.add_argument(
         "--set",
@@ -518,9 +542,13 @@ def main() -> None:
         raise ValueError("seed must be non-negative")
 
     overrides = apply_overrides(args.set)
-    if args.algorithm == "mask-priority":
+    if args.algorithm in ("mask-priority", "margin-priority"):
         model_path = None
-        model = MaskPriorityPolicy()
+        model = (
+            MaskPriorityPolicy()
+            if args.algorithm == "mask-priority"
+            else MarginPriorityPolicy()
+        )
     else:
         model_path = _resolve_model_artifact(args.model_path)
         algorithm = MaskablePPO if args.algorithm == "maskable-ppo" else PPO

@@ -1,0 +1,140 @@
+{
+  "software_version": "1.0.2",
+  "python": "3.12.16",
+  "packages": {
+    "torch": "2.8.0+cpu",
+    "gymnasium": "1.4.0",
+    "highway-env": "1.12.2",
+    "stable-baselines3": "2.9.2",
+    "sb3-contrib": "2.9.2",
+    "numpy": "2.3.5"
+  },
+  "training_seeds": [
+    41,
+    73,
+    113
+  ],
+  "training_args": [
+    "--mask-actions",
+    "--n-envs",
+    "1",
+    "--vec-env",
+    "dummy",
+    "--total-timesteps",
+    "16384",
+    "--n-steps",
+    "256",
+    "--batch-size",
+    "64",
+    "--learning-rate",
+    "0.001",
+    "--n-epochs",
+    "8",
+    "--gamma",
+    "0.99",
+    "--ent-coef",
+    "0.01",
+    "--device",
+    "cpu",
+    "--checkpoint-every",
+    "4096"
+  ],
+  "common": [
+    "shield_rear_ttc=3",
+    "check_pass_window=true",
+    "prepare_speed=30"
+  ],
+  "training_features": [
+    "decision_features=true"
+  ],
+  "training_rewards": {
+    "legacy": [],
+    "outcome": [
+      "overtake_reward=0",
+      "right_lane_reward=0",
+      "blocked_keep_penalty=0",
+      "high_speed_reward=0.5",
+      "pass_success_reward=6",
+      "pass_expired_penalty=-3",
+      "open_road_change_penalty=-2",
+      "lane_change_reward=-0.15"
+    ]
+  },
+  "evaluation": {
+    "mask-priority": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30"
+    ],
+    "margin-priority": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "maskable-ppo": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30"
+    ],
+    "legacy_41": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "legacy_73": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "legacy_113": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "outcome_41": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "outcome_73": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ],
+    "outcome_113": [
+      "shield_rear_ttc=3",
+      "check_pass_window=true",
+      "prepare_speed=30",
+      "decision_features=true"
+    ]
+  },
+  "traffic_start_count": {
+    "test": [
+      9000,
+      100
+    ],
+    "confirmation": [
+      11000,
+      100
+    ]
+  },
+  "bootstrap_seed": 20261212,
+  "resamples": 5000,
+  "model_sha256": {
+    "mask-priority": null,
+    "margin-priority": null,
+    "maskable-ppo": "38969cd8dc3343d7be26751b9da4fb676f0af4d29031c6401ad83938663dcda8",
+    "legacy_41": "f60c1af0c0f324afa570207f88b168c13892849957bd04027d8866817bb2f342",
+    "legacy_73": "796d19bf95a1cdba30b3188f11082d1e9f28ab4427f69dcaa821eb50aea84098",
+    "legacy_113": "01f16f95bcfd95769042c5dda5bdefb1c073a91236cf9dda10243303004b253f",
+    "outcome_41": "8169529b5dd4a11ac40b06074df0713c6d7f48e9aa57a91bae8a082b90f0b3ef",
+    "outcome_73": "9fce2be30f7bfae4ad06e039b99c041991615090cbce40885927aeef6eaf4917",
+    "outcome_113": "cd702696803821977983f8775af39514129a98f290d648828efefcd1b12c45f1"
+  }
+}

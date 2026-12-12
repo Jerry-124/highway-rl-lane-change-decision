@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.2] - 2026-12-12
+
+- Added opt-in predictive masks and the mask-priority comparator from the optimization branch.
+- Added a compact traffic observation, a traffic-aware rule, and optional success, expiry and open-road change terms. The original observation and reward defaults remain available.
+- Counted completed passes from explicit outcomes, including when the reward is zero. Made spawned workers receive the resolved configuration and added reward overrides to diagnostics.
+- Added the [matched reward study](results/v1.0.2/MODEL_CARD.md), six evaluation checkpoints, separate training and traffic seeds, paired bootstrap intervals and an additional confirmation set.
+- Added 11 tests covering reward accounting, configuration, worker startup, observations, the rule and paired reporting.
+
 ## [1.0.1] - 2026-09-09
 
 ### Changed

@@ -17,6 +17,8 @@ results/*
 !results/v1.0.0_validation/**
 !results/v1.0.0_test/
 !results/v1.0.0_test/**
+!results/v1.0.2/
+!results/v1.0.2/**
 logs/
 work-mpl-cache/
 

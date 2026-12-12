@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "highway-rl-lane-change-decision"
-version = "1.0.1"
+version = "1.0.2"
 description = "Highway lane-change decision making with Maskable PPO, deterministic longitudinal control, and action masking"
 readme = "README.md"
 license = { file = "LICENSE" }

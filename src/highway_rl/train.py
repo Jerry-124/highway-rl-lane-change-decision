@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 from functools import partial
 from pathlib import Path
@@ -14,7 +15,7 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.utils import FloatSchedule
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-from highway_rl.config import PPO_CONFIG, apply_overrides
+from highway_rl.config import ENV_CONFIG, PPO_CONFIG, apply_overrides
 from highway_rl.environment import make_env
 
 
@@ -26,7 +27,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--gamma", type=float, default=PPO_CONFIG["gamma"])
     parser.add_argument("--ent-coef", type=float, default=PPO_CONFIG["ent_coef"])
-    parser.add_argument("--learning-rate", type=float, default=PPO_CONFIG["learning_rate"])
+    parser.add_argument(
+        "--learning-rate", type=float, default=PPO_CONFIG["learning_rate"]
+    )
     parser.add_argument("--n-epochs", type=int, default=PPO_CONFIG["n_epochs"])
     parser.add_argument(
         "--checkpoint-every",
@@ -95,7 +98,9 @@ def reset_critic(model) -> None:
 
 
 def _model_artifact_exists(path: Path) -> bool:
-    return path.is_file() or (path.suffix != ".zip" and path.with_suffix(".zip").is_file())
+    return path.is_file() or (
+        path.suffix != ".zip" and path.with_suffix(".zip").is_file()
+    )
 
 
 def _validate_positive_int(args: argparse.Namespace, name: str) -> None:
@@ -108,7 +113,9 @@ def _validate_training_args(args: argparse.Namespace) -> None:
     for name in ("total_timesteps", "n_envs", "n_steps", "batch_size", "n_epochs"):
         _validate_positive_int(args, name)
 
-    if isinstance(args.checkpoint_every, bool) or not isinstance(args.checkpoint_every, int):
+    if isinstance(args.checkpoint_every, bool) or not isinstance(
+        args.checkpoint_every, int
+    ):
         raise TypeError("checkpoint-every must be a non-negative integer")
     if args.checkpoint_every < 0:
         raise ValueError("checkpoint-every must be a non-negative integer")
@@ -136,10 +143,14 @@ def _make_vector_env(args: argparse.Namespace):
     vec_env_cls = SubprocVecEnv if args.vec_env == "subproc" else DummyVecEnv
     return make_vec_env(
         make_env,
+        # Spawned workers import fresh module globals. Send the resolved settings.
+        env_kwargs={"config": copy.deepcopy(ENV_CONFIG)},
         n_envs=args.n_envs,
         seed=args.seed,
         monitor_dir=str(args.log_dir),
         vec_env_cls=vec_env_cls,
+        # Use the same fresh-interpreter semantics on Linux, macOS and Windows.
+        vec_env_kwargs={"start_method": "spawn"} if args.vec_env == "subproc" else None,
     )
 
 

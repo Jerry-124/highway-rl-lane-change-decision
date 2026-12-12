@@ -46,6 +46,10 @@ ENV_CONFIG: dict[str, Any] = {
     "lane_change_reward": 0.0,
     "completed_lane_change_reward": 0.0,
     "overtake_reward": 2.0,
+    # Optional outcome terms are independent of the original congestion bonus.
+    "pass_success_reward": 0.0,
+    "pass_expired_penalty": 0.0,
+    "open_road_change_penalty": 0.0,
     "invalid_lane_change_penalty": -0.5,
     "unnecessary_lane_change_penalty": -0.5,
     "blocked_keep_penalty": -1.0,
@@ -77,6 +81,7 @@ ENV_CONFIG: dict[str, Any] = {
     "shield_min_lane_speed": 22.0,
     # --- observation -----------------------------------------------------
     "action_mask_observation": True,
+    "decision_features": False,
     # --- ego dynamics ----------------------------------------------------
     "ego_kp_accel": 1.05,
     "ego_max_accel": 3.0,
@@ -105,6 +110,7 @@ SEED_SPLITS: dict[str, tuple[int, int]] = {
     "dev": (3000, 20),
     "validation": (5000, 100),
     "test": (9000, 100),
+    "confirmation": (11000, 100),
 }
 
 
@@ -160,6 +166,10 @@ def validate_env_config(config: dict[str, Any]) -> None:
     ):
         _require_positive(config, key)
 
+    _require_nonnegative(config, "pass_success_reward")
+    for key in ("pass_expired_penalty", "open_road_change_penalty"):
+        if _finite_number(config, key) > 0:
+            raise ValueError(f"{key} must be <= 0")
     _require_nonnegative(config, "shield_rear_ttc")
     _require_nonnegative(config, "min_cruise_speed")
     _require_integer(config, "lanes_count", minimum=1)
@@ -173,12 +183,15 @@ def validate_env_config(config: dict[str, Any]) -> None:
         "shield_enabled",
         "check_pass_window",
         "action_mask_observation",
+        "decision_features",
         "normalize_reward",
         "offroad_terminal",
     ):
         if not isinstance(config[key], bool):
             raise TypeError(f"{key} must be a boolean")
 
+    if config["decision_features"] and not config["action_mask_observation"]:
+        raise ValueError("decision_features requires action_mask_observation")
     speed_range = config["reward_speed_range"]
     if not isinstance(speed_range, list) or len(speed_range) != 2:
         raise TypeError("reward_speed_range must be a two-element list")

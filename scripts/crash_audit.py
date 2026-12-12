@@ -126,7 +126,7 @@ def audit(policy_factory, episodes: int, seed: int) -> dict:
                 )
                 steps += 1
                 interventions += int(bool(info.get("shield_intervened", False)))
-                overtakes += int(float(info.get("overtake_bonus", 0.0)) > 0.0)
+                overtakes += int(info.get("overtake_outcome") == "success")
                 speeds.append(float(env.unwrapped.vehicle.speed))
                 lane = int(env.unwrapped.vehicle.lane_index[2])
                 changes += int(lane != previous_lane)

@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from stable_baselines3 import PPO
 
-from highway_rl.config import ACTION_NAMES
+from highway_rl.config import ACTION_NAMES, apply_overrides
 from highway_rl.environment import make_env
 
 
@@ -118,10 +118,19 @@ def rollout(policy, episodes: int, seed: int, use_masks: bool = False) -> dict:
                 for name, value in parts.items():
                     if name == "on_road_reward":
                         continue
-                    term_totals[name] += float(cfg.get(name, 0.0)) * float(value)
-                # The overtake bonus is added in step() rather than in _rewards,
-                # so it is invisible to the decomposition above.
-                term_totals["overtake_reward"] += float(info.get("overtake_bonus", 0.0))
+                    term_totals[name] += (
+                        float(cfg.get(name, 0.0))
+                        * float(value)
+                        * float(parts["on_road_reward"])
+                    )
+                # The signed event reward is applied after the on-road gate.
+                event = float(info.get("overtake_bonus", 0.0))
+                if outcome == "expired":
+                    term_totals["pass_expired_penalty"] += event
+                elif outcome == "success":
+                    flat = float(cfg["pass_success_reward"])
+                    term_totals["pass_success_reward"] += flat
+                    term_totals["overtake_reward"] += event - flat
 
                 steps_total += 1
                 speeds.append(float(unwrapped.vehicle.speed))
@@ -238,7 +247,9 @@ def main() -> None:
         default="ppo",
         help="algorithm stored in --model-path",
     )
+    parser.add_argument("--set", nargs="*", metavar="KEY=VALUE", default=[])
     args = parser.parse_args()
+    apply_overrides(args.set)
 
     try:
         _validate_rollout_args(args.episodes, args.seed)
